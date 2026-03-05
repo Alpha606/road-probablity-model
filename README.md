@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 # Road Risk DNA 🛣️
 ### A Miniature Predictive Road Safety System — Open Source
 
@@ -64,8 +64,8 @@ Runs fully on **Mac M1** (Apple Silicon native).
 
 ```bash
 # Clone
-git clone https://github.com/yourname/road-risk-dna
-cd road-risk-dna
+git clone https://github.com/Alpha606/road-probablity-model.git
+cd road-probablity-model
 
 # Install
 pip install -r requirements.txt
