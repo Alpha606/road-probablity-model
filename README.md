@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Road Risk DNA 🛣️
 ### A Miniature Predictive Road Safety System — Open Source
 
@@ -189,3 +190,4 @@ MIT — use it, build on it, publish it.
 ---
 
 *Built as a proof-of-concept for the idea that road safety AI should know where it is, not just what it sees.*
+=======
