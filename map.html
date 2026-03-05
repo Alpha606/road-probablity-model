@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Road Risk DNA — Predictive Safety Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0c10;
+    --surface: #111318;
+    --border: #1e2228;
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --accent: #00d4ff;
+    --warn: #ff6b35;
+    --safe: #2ecc71;
+    --font-mono: 'Space Mono', monospace;
+    --font-sans: 'DM Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    grid-template-rows: 56px 1fr;
+    overflow: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    grid-column: 1 / -1;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    gap: 16px;
+  }
+
+  .logo {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .tagline {
+    font-size: 12px;
+    color: var(--muted);
+    flex: 1;
+  }
+
+  .status-bar {
+    display: flex;
+    gap: 20px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .stat { color: var(--muted); }
+  .stat span { color: var(--text); }
+
+  /* ── Sidebar ── */
+  aside {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  aside::-webkit-scrollbar { width: 4px; }
+  aside::-webkit-scrollbar-track { background: transparent; }
+  aside::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .panel {
+    padding: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-title {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+
+  /* ── Risk Card (selected segment) ── */
+  #risk-card { display: none; }
+
+  .risk-score-ring {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .score-circle {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 700;
+    border: 3px solid;
+  }
+
+  .seg-name {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    margin-bottom: 3px;
+  }
+
+  .seg-meta {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+  }
+
+  /* ── Accident type bars ── */
+  .type-bars { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+
+  .type-row {
+    display: grid;
+    grid-template-columns: 110px 1fr 42px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .type-label { color: var(--muted); font-family: var(--font-mono); }
+
+  .bar-track {
+    background: var(--border);
+    border-radius: 2px;
+    height: 5px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.4s ease;
+  }
+
+  .type-pct { color: var(--text); text-align: right; font-family: var(--font-mono); }
+
+  /* ── Readiness thresholds ── */
+  .readiness-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .readiness-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+
+  .readiness-label {
+    font-size: 9px;
+    font-family: var(--font-mono);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 2px;
+  }
+
+  .readiness-value {
+    font-size: 15px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
+
+  /* ── Top risk segments list ── */
+  .seg-list { display: flex; flex-direction: column; gap: 2px; }
+
+  .seg-item {
+    display: grid;
+    grid-template-columns: 8px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-size: 12px;
+  }
+
+  .seg-item:hover { background: var(--bg); }
+
+  .seg-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .seg-score {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ── Hour chart ── */
+  #hourChart { max-height: 120px; }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* ── Placeholder ── */
+  .placeholder {
+    text-align: center;
+    padding: 30px 16px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .placeholder .icon {
+    font-size: 28px;
+    margin-bottom: 10px;
+    display: block;
+  }
+
+  /* ── Map ── */
+  #map {
+    background: #0d0f14;
+    z-index: 0;
+  }
+
+  /* ── Tooltip ── */
+  .leaflet-tooltip {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    color: var(--text) !important;
+    font-family: var(--font-mono) !important;
+    font-size: 11px !important;
+    border-radius: 4px !important;
+    padding: 4px 8px !important;
+  }
+
+  .readiness-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-left: 6px;
+  }
+
+  .badge-NORMAL  { background: #1a2e1a; color: #2ecc71; }
+  .badge-SENSING { background: #2e2a10; color: #f1c40f; }
+  .badge-PRELOAD { background: #2e1a0a; color: #e67e22; }
+  .badge-SOFT    { background: #2e0f0f; color: #e74c3c; }
+  .badge-HARD    { background: #1e0a2e; color: #a855f7; }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 12px 0;
+  }
+
+  .weather-grid {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .weather-chip {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    display: flex;
+    gap: 5px;
+    align-items: center;
+  }
+
+  .weather-mult { color: var(--warn); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">⬡ Road Risk DNA</div>
+  <div class="tagline">Predictive Safety Field — Location-Anchored Risk Scoring</div>
+  <div class="status-bar">
+    <div class="stat">Segments <span>40</span></div>
+    <div class="stat">Alerts <span>148</span></div>
+    <div class="stat">Alert Rate <span>12.3%</span></div>
+    <div class="stat">Mean Score <span>0.2655</span></div>
+  </div>
+</header>
+
+<aside>
+  <!-- Selected segment panel -->
+  <div class="panel" id="risk-card">
+    <div class="panel-title">Segment Risk DNA</div>
+
+    <div class="risk-score-ring">
+      <div class="score-circle" id="card-circle">—</div>
+      <div>
+        <div class="seg-name" id="card-name">—</div>
+        <div class="seg-meta" id="card-meta">—</div>
+      </div>
+    </div>
+
+    <div class="panel-title" style="margin-bottom:10px">Accident Type Probabilities</div>
+    <div class="type-bars" id="card-type-bars"></div>
+
+    <div class="divider"></div>
+
+    <div class="panel-title" style="margin-bottom:10px">Weather Risk Multipliers</div>
+    <div class="weather-grid" id="card-weather"></div>
+
+    <div class="divider"></div>
+
+    <div class="panel-title" style="margin-bottom:10px">Graduated Readiness Thresholds</div>
+    <div class="readiness-grid" id="card-readiness"></div>
+  </div>
+
+  <!-- Default placeholder -->
+  <div class="panel" id="placeholder">
+    <div class="placeholder">
+      <span class="icon">🗺️</span>
+      Click any circle on the map to inspect its <strong>Risk DNA</strong> — historical accident patterns, precursor thresholds, and weather multipliers.
+    </div>
+  </div>
+
+  <!-- Hour risk chart -->
+  <div class="panel">
+    <div class="panel-title">Network-Wide Hour Risk Profile</div>
+    <canvas id="hourChart"></canvas>
+  </div>
+
+  <!-- Top risk segments -->
+  <div class="panel">
+    <div class="panel-title">Highest Risk Segments</div>
+    <div class="seg-list" id="top-seg-list"></div>
+  </div>
+
+  <!-- Legend -->
+  <div class="panel">
+    <div class="panel-title">Risk Score Legend</div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#2ecc71"></div>0–25 Low</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f1c40f"></div>25–50 Moderate</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#e67e22"></div>50–75 High</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#e74c3c"></div>75–90 Critical</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#8e44ad"></div>90+ Extreme</div>
+    </div>
+  </div>
+</aside>
+
+<div id="map"></div>
+
+<script>
+const SEGMENTS = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"id": 100022, "name": "Highway 1", "highway": "primary", "score": 100, "incidents": 33, "near_miss_rate": 0.303, "anomaly_threshold": 0.333, "color": "#8e44ad", "top_accident_type": "rear_end", "top_accident_prob": 0.3333, "peak_hours": ["19:00\u201321:00"], "readiness": {"heightened_sensing": 0.2, "preload_actuators": 0.4, "soft_intervention": 0.6, "hard_intervention": 0.8}, "accident_probs": {"rear_end": 0.3333, "sideswipe": 0.1538, "angle": 0.1538, "head_on": 0.1026, "pedestrian": 0.1026, "fixed_object": 0.1538}, "geometry_info": {"max_speed": 65, "lanes": 1, "oneway": true, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.348, "rain": 1.991, "fog": 2.37, "snow": 2.9, "ice": 3.452}, "hour_risk": {"0": 1.031, "1": 0.556, "2": 1.513, "3": 0.161, "4": 0.195, "5": 1.242, "6": 0.233, "7": 0.556, "8": 0.176, "9": 1.093, "10": 0.248, "11": 0.248, "12": 0.233, "13": 1.163, "14": 0.698, "15": 0.206, "16": 0.926, "17": 0.84, "18": 0.881, "19": 1.856, "20": 2.404, "21": 0.656, "22": 0.206, "23": 0.976}}, "geometry": {"type": "Point", "coordinates": [-122.41876125452117, 37.77652550623058]}}, {"type": "Feature", "properties": {"id": 100035, "name": "Highway 1", "highway": "tertiary", "score": 100, "incidents": 17, "near_miss_rate": 0.3529, "anomaly_threshold": 0.333, "color": "#8e44ad", "top_accident_type": "pedestrian", "top_accident_prob": 0.2609, "peak_hours": ["04:00\u201306:00"], "readiness": {"heightened_sensing": 0.2, "preload_actuators": 0.4, "soft_intervention": 0.6, "hard_intervention": 0.8}, "accident_probs": {"rear_end": 0.2174, "sideswipe": 0.1739, "angle": 0.2174, "head_on": 0.087, "pedestrian": 0.2609, "fixed_object": 0.0435}, "geometry_info": {"max_speed": 25, "lanes": 1, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.353, "rain": 1.959, "fog": 2.368, "snow": 2.985, "ice": 3.4}, "hour_risk": {"0": 0.335, "1": 0.306, "2": 0.845, "3": 0.271, "4": 1.6, "5": 1.173, "6": 0.37, "7": 0.306, "8": 0.88, "9": 0.352, "10": 1.173, "11": 1.173, "12": 1.852, "13": 0.37, "14": 0.37, "15": 0.335, "16": 1.531, "17": 0.845, "18": 1.467, "19": 0.335, "20": 0.352, "21": 1.056, "22": 1.006, "23": 0.96}}, "geometry": {"type": "Point", "coordinates": [-122.42014137667839, 37.77130727593256]}}, {"type": "Feature", "properties": {"id": 100001, "name": "Main St", "highway": "secondary", "score": 86.2, "incidents": 14, "near_miss_rate": 0.4286, "anomaly_threshold": 0.425, "color": "#bf486e", "top_accident_type": "sideswipe", "top_accident_prob": 0.2, "peak_hours": ["17:00\u201319:00"], "readiness": {"heightened_sensing": 0.221, "preload_actuators": 0.421, "soft_intervention": 0.621, "hard_intervention": 0.814}, "accident_probs": {"rear_end": 0.15, "sideswipe": 0.2, "angle": 0.2, "head_on": 0.15, "pedestrian": 0.15, "fixed_object": 0.15}, "geometry_info": {"max_speed": 65, "lanes": 4, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.321, "rain": 1.929, "fog": 2.464, "snow": 2.9, "ice": 3.521}, "hour_risk": {"0": 0.38, "1": 0.349, "2": 0.323, "3": 1.554, "4": 0.364, "5": 0.438, "6": 1.25, "7": 1.047, "8": 1.006, "9": 0.397, "10": 0.438, "11": 0.438, "12": 1.25, "13": 1.25, "14": 1.25, "15": 0.38, "16": 1.047, "17": 0.968, "18": 1.676, "19": 0.38, "20": 1.192, "21": 1.192, "22": 0.38, "23": 0.364}}, "geometry": {"type": "Point", "coordinates": [-122.41987356634958, 37.77515294740161]}}, {"type": "Feature", "properties": {"id": 100005, "name": "Third Ave", "highway": "tertiary", "score": 84.0, "incidents": 20, "near_miss_rate": 0.45, "anomaly_threshold": 0.44, "color": "#c64964", "top_accident_type": "sideswipe", "top_accident_prob": 0.2308, "peak_hours": ["02:00\u201304:00"], "readiness": {"heightened_sensing": 0.224, "preload_actuators": 0.424, "soft_intervention": 0.624, "hard_intervention": 0.816}, "accident_probs": {"rear_end": 0.1923, "sideswipe": 0.2308, "angle": 0.2308, "head_on": 0.0769, "pedestrian": 0.1154, "fixed_object": 0.1538}, "geometry_info": {"max_speed": 25, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.4, "rain": 1.89, "fog": 2.3, "snow": 2.972, "ice": 3.485}, "hour_risk": {"0": 0.9, "1": 0.818, "2": 0.75, "3": 2.16, "4": 0.857, "5": 1.765, "6": 0.333, "7": 1.364, "8": 0.783, "9": 0.316, "10": 1.059, "11": 0.353, "12": 0.333, "13": 1.0, "14": 0.333, "15": 0.9, "16": 0.273, "17": 0.75, "18": 0.783, "19": 0.3, "20": 0.947, "21": 0.316, "22": 0.3, "23": 0.857}}, "geometry": {"type": "Point", "coordinates": [-122.42163576483463, 37.777546737530955]}}, {"type": "Feature", "properties": {"id": 100007, "name": "Park Blvd", "highway": "secondary", "score": 55.7, "incidents": 21, "near_miss_rate": 0.381, "anomaly_threshold": 0.629, "color": "#e67227", "top_accident_type": "angle", "top_accident_prob": 0.2963, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.266, "preload_actuators": 0.466, "soft_intervention": 0.666, "hard_intervention": 0.844}, "accident_probs": {"rear_end": 0.1852, "sideswipe": 0.2222, "angle": 0.2963, "head_on": 0.0741, "pedestrian": 0.0741, "fixed_object": 0.1481}, "geometry_info": {"max_speed": 45, "lanes": 2, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 1.929, "fog": 2.41, "snow": 2.969, "ice": 3.481}, "hour_risk": {"0": 1.449, "1": 1.316, "2": 1.205, "3": 0.231, "4": 0.828, "5": 1.026, "6": 0.323, "7": 0.789, "8": 1.258, "9": 0.305, "10": 0.342, "11": 0.342, "12": 0.968, "13": 0.323, "14": 0.968, "15": 1.449, "16": 0.263, "17": 0.241, "18": 1.258, "19": 0.29, "20": 0.916, "21": 0.305, "22": 1.449, "23": 0.828}}, "geometry": {"type": "Point", "coordinates": [-122.419921696342, 37.773723991176716]}}, {"type": "Feature", "properties": {"id": 100003, "name": "Commerce Dr", "highway": "tertiary", "score": 55.6, "incidents": 9, "near_miss_rate": 0.6667, "anomaly_threshold": 0.629, "color": "#e67227", "top_accident_type": "angle", "top_accident_prob": 0.3333, "peak_hours": ["02:00\u201304:00"], "readiness": {"heightened_sensing": 0.267, "preload_actuators": 0.467, "soft_intervention": 0.667, "hard_intervention": 0.844}, "accident_probs": {"rear_end": 0.1333, "sideswipe": 0.2, "angle": 0.3333, "head_on": 0.1333, "pedestrian": 0.0667, "fixed_object": 0.1333}, "geometry_info": {"max_speed": 55, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.278, "rain": 2.1, "fog": 2.3, "snow": 2.9, "ice": 3.589}, "hour_risk": {"0": 0.488, "1": 0.455, "2": 1.277, "3": 2.062, "4": 0.471, "5": 0.548, "6": 0.526, "7": 2.273, "8": 0.44, "9": 1.519, "10": 1.644, "11": 0.548, "12": 0.526, "13": 0.526, "14": 0.526, "15": 0.488, "16": 0.455, "17": 0.426, "18": 1.319, "19": 0.488, "20": 1.519, "21": 0.506, "22": 0.488, "23": 0.471}}, "geometry": {"type": "Point", "coordinates": [-122.41355307901517, 37.77328912798451]}}, {"type": "Feature", "properties": {"id": 100033, "name": "Third Ave", "highway": "primary", "score": 55.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.633, "color": "#e67427", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.267, "preload_actuators": 0.468, "soft_intervention": 0.667, "hard_intervention": 0.845}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 65, "lanes": 4, "oneway": true, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.41117182497185, 37.78746863506262]}}, {"type": "Feature", "properties": {"id": 100038, "name": "Riverside Rd", "highway": "primary", "score": 48.0, "incidents": 14, "near_miss_rate": 0.3571, "anomaly_threshold": 0.68, "color": "#e68320", "top_accident_type": "rear_end", "top_accident_prob": 0.4, "peak_hours": ["06:00\u201308:00"], "readiness": {"heightened_sensing": 0.278, "preload_actuators": 0.478, "soft_intervention": 0.678, "hard_intervention": 0.852}, "accident_probs": {"rear_end": 0.4, "sideswipe": 0.1, "angle": 0.2, "head_on": 0.1, "pedestrian": 0.15, "fixed_object": 0.05}, "geometry_info": {"max_speed": 35, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.321, "rain": 2.057, "fog": 2.3, "snow": 3.004, "ice": 3.4}, "hour_risk": {"0": 0.38, "1": 0.349, "2": 0.968, "3": 0.311, "4": 1.091, "5": 0.438, "6": 1.25, "7": 1.744, "8": 0.335, "9": 0.397, "10": 0.438, "11": 0.438, "12": 1.25, "13": 2.083, "14": 0.417, "15": 1.139, "16": 1.047, "17": 0.968, "18": 0.335, "19": 0.38, "20": 0.397, "21": 0.397, "22": 1.899, "23": 1.091}}, "geometry": {"type": "Point", "coordinates": [-122.42171773907417, 37.77357780032612]}}, {"type": "Feature", "properties": {"id": 100015, "name": "Third Ave", "highway": "secondary", "score": 47.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.687, "color": "#e7861f", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.279, "preload_actuators": 0.48, "soft_intervention": 0.679, "hard_intervention": 0.853}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 55, "lanes": 4, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.42285043071091, 37.78588337687203]}}, {"type": "Feature", "properties": {"id": 100036, "name": "Elm St", "highway": "secondary", "score": 43.1, "incidents": 9, "near_miss_rate": 0.5556, "anomaly_threshold": 0.713, "color": "#e9911c", "top_accident_type": "rear_end", "top_accident_prob": 0.3333, "peak_hours": ["02:00\u201304:00"], "readiness": {"heightened_sensing": 0.285, "preload_actuators": 0.485, "soft_intervention": 0.685, "hard_intervention": 0.857}, "accident_probs": {"rear_end": 0.3333, "sideswipe": 0.2, "angle": 0.1333, "head_on": 0.1333, "pedestrian": 0.0667, "fixed_object": 0.1333}, "geometry_info": {"max_speed": 65, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 2.0, "fog": 2.3, "snow": 3.061, "ice": 3.4}, "hour_risk": {"0": 0.488, "1": 0.455, "2": 1.277, "3": 1.237, "4": 0.471, "5": 0.548, "6": 0.526, "7": 0.455, "8": 1.319, "9": 0.506, "10": 0.548, "11": 0.548, "12": 2.632, "13": 0.526, "14": 0.526, "15": 0.488, "16": 0.455, "17": 1.277, "18": 0.44, "19": 0.488, "20": 2.532, "21": 0.506, "22": 0.488, "23": 1.412}}, "geometry": {"type": "Point", "coordinates": [-122.41902017052388, 37.77420233881249]}}, {"type": "Feature", "properties": {"id": 100000, "name": "Second St", "highway": "primary", "score": 43.0, "incidents": 4, "near_miss_rate": 0.0, "anomaly_threshold": 0.713, "color": "#e9911c", "top_accident_type": "rear_end", "top_accident_prob": 0.2, "peak_hours": ["07:00\u201309:00"], "readiness": {"heightened_sensing": 0.285, "preload_actuators": 0.486, "soft_intervention": 0.685, "hard_intervention": 0.857}, "accident_probs": {"rear_end": 0.2, "sideswipe": 0.2, "angle": 0.2, "head_on": 0.1, "pedestrian": 0.1, "fixed_object": 0.2}, "geometry_info": {"max_speed": 65, "lanes": 4, "oneway": true, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.125, "rain": 2.25, "fog": 2.3, "snow": 2.9, "ice": 3.825}, "hour_risk": {"0": 0.682, "1": 0.652, "2": 0.625, "3": 0.612, "4": 0.667, "5": 0.732, "6": 0.714, "7": 1.957, "8": 1.915, "9": 0.698, "10": 0.732, "11": 0.732, "12": 0.714, "13": 3.571, "14": 0.714, "15": 0.682, "16": 0.652, "17": 0.625, "18": 0.638, "19": 0.682, "20": 0.698, "21": 0.698, "22": 0.682, "23": 0.667}}, "geometry": {"type": "Point", "coordinates": [-122.41968850013288, 37.77455380944151]}}, {"type": "Feature", "properties": {"id": 100009, "name": "Second St", "highway": "tertiary", "score": 42.7, "incidents": 18, "near_miss_rate": 0.1111, "anomaly_threshold": 0.715, "color": "#e9921c", "top_accident_type": "rear_end", "top_accident_prob": 0.3333, "peak_hours": ["01:00\u201303:00"], "readiness": {"heightened_sensing": 0.286, "preload_actuators": 0.486, "soft_intervention": 0.686, "hard_intervention": 0.857}, "accident_probs": {"rear_end": 0.3333, "sideswipe": 0.125, "angle": 0.1667, "head_on": 0.0833, "pedestrian": 0.1667, "fixed_object": 0.125}, "geometry_info": {"max_speed": 30, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 1.95, "fog": 2.3, "snow": 3.061, "ice": 3.494}, "hour_risk": {"0": 0.323, "1": 2.059, "2": 0.811, "3": 0.26, "4": 0.308, "5": 0.377, "6": 0.357, "7": 0.882, "8": 0.845, "9": 0.339, "10": 1.132, "11": 1.887, "12": 1.071, "13": 0.357, "14": 0.357, "15": 0.968, "16": 0.882, "17": 0.27, "18": 1.972, "19": 0.968, "20": 0.339, "21": 1.017, "22": 0.968, "23": 0.308}}, "geometry": {"type": "Point", "coordinates": [-122.42036992786738, 37.775593905492556]}}, {"type": "Feature", "properties": {"id": 100004, "name": "Central Ave", "highway": "tertiary", "score": 35.4, "incidents": 2, "near_miss_rate": 0.5, "anomaly_threshold": 0.764, "color": "#eca616", "top_accident_type": "sideswipe", "top_accident_prob": 0.25, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.297, "preload_actuators": 0.497, "soft_intervention": 0.697, "hard_intervention": 0.865}, "accident_probs": {"rear_end": 0.125, "sideswipe": 0.25, "angle": 0.125, "head_on": 0.125, "pedestrian": 0.25, "fixed_object": 0.125}, "geometry_info": {"max_speed": 65, "lanes": 4, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.25, "rain": 1.8, "fog": 2.3, "snow": 3.625, "ice": 3.4}, "hour_risk": {"0": 2.432, "1": 0.789, "2": 0.769, "3": 0.759, "4": 2.4, "5": 0.845, "6": 0.833, "7": 0.789, "8": 0.779, "9": 0.822, "10": 0.845, "11": 0.845, "12": 0.833, "13": 0.833, "14": 0.833, "15": 0.811, "16": 0.789, "17": 0.769, "18": 0.779, "19": 0.811, "20": 0.822, "21": 0.822, "22": 0.811, "23": 0.8}}, "geometry": {"type": "Point", "coordinates": [-122.42062709277162, 37.765316472836986]}}, {"type": "Feature", "properties": {"id": 100024, "name": "Commerce Dr", "highway": "primary", "score": 30.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.8, "color": "#eeb612", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.305, "preload_actuators": 0.505, "soft_intervention": 0.705, "hard_intervention": 0.87}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 25, "lanes": 4, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": true}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.43472410509685, 37.77856595295965]}}, {"type": "Feature", "properties": {"id": 100011, "name": "Highway 1", "highway": "primary", "score": 25.8, "incidents": 7, "near_miss_rate": 0.4286, "anomaly_threshold": 0.828, "color": "#f0c10f", "top_accident_type": "rear_end", "top_accident_prob": 0.3077, "peak_hours": ["02:00\u201304:00"], "readiness": {"heightened_sensing": 0.311, "preload_actuators": 0.511, "soft_intervention": 0.711, "hard_intervention": 0.874}, "accident_probs": {"rear_end": 0.3077, "sideswipe": 0.2308, "angle": 0.1538, "head_on": 0.0769, "pedestrian": 0.1538, "fixed_object": 0.0769}, "geometry_info": {"max_speed": 25, "lanes": 1, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.357, "rain": 2.057, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.55, "1": 0.517, "2": 1.463, "3": 1.423, "4": 0.533, "5": 0.609, "6": 1.765, "7": 0.517, "8": 2.51, "9": 0.569, "10": 0.609, "11": 0.609, "12": 0.588, "13": 0.588, "14": 0.588, "15": 0.55, "16": 0.517, "17": 0.488, "18": 0.502, "19": 0.55, "20": 2.844, "21": 0.569, "22": 0.55, "23": 0.533}}, "geometry": {"type": "Point", "coordinates": [-122.42504452045478, 37.77163168957929]}}, {"type": "Feature", "properties": {"id": 100012, "name": "Pine St", "highway": "residential", "score": 25.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.833, "color": "#f1c40f", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.312, "preload_actuators": 0.513, "soft_intervention": 0.713, "hard_intervention": 0.875}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 55, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.41282909839431, 37.78525149646935]}}, {"type": "Feature", "properties": {"id": 100021, "name": "Broadway", "highway": "residential", "score": 23.0, "incidents": 14, "near_miss_rate": 0.5, "anomaly_threshold": 0.847, "color": "#e1c416", "top_accident_type": "rear_end", "top_accident_prob": 0.45, "peak_hours": ["01:00\u201303:00"], "readiness": {"heightened_sensing": 0.316, "preload_actuators": 0.516, "soft_intervention": 0.716, "hard_intervention": 0.877}, "accident_probs": {"rear_end": 0.45, "sideswipe": 0.2, "angle": 0.15, "head_on": 0.05, "pedestrian": 0.1, "fixed_object": 0.05}, "geometry_info": {"max_speed": 30, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.214, "rain": 2.186, "fog": 2.382, "snow": 3.004, "ice": 3.4}, "hour_risk": {"0": 1.139, "1": 1.047, "2": 1.613, "3": 0.311, "4": 1.091, "5": 0.438, "6": 0.417, "7": 1.744, "8": 1.006, "9": 0.397, "10": 1.314, "11": 1.314, "12": 0.417, "13": 0.417, "14": 1.25, "15": 0.38, "16": 1.047, "17": 0.968, "18": 0.335, "19": 0.38, "20": 0.397, "21": 1.192, "22": 0.38, "23": 0.364}}, "geometry": {"type": "Point", "coordinates": [-122.41552965736338, 37.77674677570056]}}, {"type": "Feature", "properties": {"id": 100028, "name": "Central Ave", "highway": "secondary", "score": 22.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.853, "color": "#d9c41a", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.317, "preload_actuators": 0.517, "soft_intervention": 0.717, "hard_intervention": 0.878}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 25, "lanes": 4, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": true}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.43240616284645, 37.7713686748023]}}, {"type": "Feature", "properties": {"id": 100032, "name": "Broadway", "highway": "tertiary", "score": 21.9, "incidents": 10, "near_miss_rate": 0.3, "anomaly_threshold": 0.854, "color": "#d8c41b", "top_accident_type": "rear_end", "top_accident_prob": 0.25, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.317, "preload_actuators": 0.517, "soft_intervention": 0.717, "hard_intervention": 0.878}, "accident_probs": {"rear_end": 0.25, "sideswipe": 0.1875, "angle": 0.125, "head_on": 0.0625, "pedestrian": 0.1875, "fixed_object": 0.1875}, "geometry_info": {"max_speed": 25, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.35, "rain": 1.89, "fog": 2.415, "snow": 2.9, "ice": 3.57}, "hour_risk": {"0": 2.308, "1": 1.286, "2": 0.4, "3": 1.161, "4": 1.333, "5": 1.565, "6": 1.5, "7": 0.429, "8": 0.414, "9": 0.48, "10": 0.522, "11": 0.522, "12": 0.5, "13": 0.5, "14": 0.5, "15": 0.462, "16": 0.429, "17": 2.0, "18": 0.414, "19": 0.462, "20": 0.48, "21": 0.48, "22": 1.385, "23": 0.444}}, "geometry": {"type": "Point", "coordinates": [-122.42106218940516, 37.774205450703704]}}, {"type": "Feature", "properties": {"id": 100013, "name": "Central Ave", "highway": "tertiary", "score": 21.2, "incidents": 7, "near_miss_rate": 0.4286, "anomaly_threshold": 0.859, "color": "#d3c51d", "top_accident_type": "rear_end", "top_accident_prob": 0.2308, "peak_hours": ["14:00\u201316:00"], "readiness": {"heightened_sensing": 0.318, "preload_actuators": 0.518, "soft_intervention": 0.718, "hard_intervention": 0.879}, "accident_probs": {"rear_end": 0.2308, "sideswipe": 0.1538, "angle": 0.1538, "head_on": 0.0769, "pedestrian": 0.1538, "fixed_object": 0.2308}, "geometry_info": {"max_speed": 65, "lanes": 2, "oneway": true, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.357, "rain": 2.057, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.55, "1": 0.517, "2": 0.488, "3": 0.474, "4": 0.533, "5": 0.609, "6": 0.588, "7": 0.517, "8": 1.506, "9": 0.569, "10": 0.609, "11": 1.827, "12": 0.588, "13": 0.588, "14": 0.588, "15": 3.853, "16": 0.517, "17": 0.488, "18": 1.506, "19": 0.55, "20": 1.706, "21": 0.569, "22": 0.55, "23": 0.533}}, "geometry": {"type": "Point", "coordinates": [-122.4192673598403, 37.77474125547592]}}, {"type": "Feature", "properties": {"id": 100031, "name": "Third Ave", "highway": "primary", "score": 20.000000012974226, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.867, "color": "#cac522", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.32, "preload_actuators": 0.52, "soft_intervention": 0.72, "hard_intervention": 0.88}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 25, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.42899938119668, 37.782270415815134]}}, {"type": "Feature", "properties": {"id": 100008, "name": "Third Ave", "highway": "primary", "score": 20.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.867, "color": "#cac522", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.32, "preload_actuators": 0.52, "soft_intervention": 0.72, "hard_intervention": 0.88}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 30, "lanes": 1, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.40833832752939, 37.769298000011716]}}, {"type": "Feature", "properties": {"id": 100002, "name": "Broadway", "highway": "residential", "score": 14.9, "incidents": 6, "near_miss_rate": 0.1667, "anomaly_threshold": 0.901, "color": "#a2c736", "top_accident_type": "sideswipe", "top_accident_prob": 0.25, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.328, "preload_actuators": 0.528, "soft_intervention": 0.728, "hard_intervention": 0.885}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.25, "angle": 0.1667, "head_on": 0.0833, "pedestrian": 0.25, "fixed_object": 0.0833}, "geometry_info": {"max_speed": 35, "lanes": 2, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 1.95, "fog": 2.3, "snow": 2.9, "ice": 3.683}, "hour_risk": {"0": 1.765, "1": 1.667, "2": 0.526, "3": 0.513, "4": 0.571, "5": 0.645, "6": 0.625, "7": 0.556, "8": 0.541, "9": 1.818, "10": 0.645, "11": 1.935, "12": 0.625, "13": 1.875, "14": 0.625, "15": 0.588, "16": 0.556, "17": 0.526, "18": 0.541, "19": 0.588, "20": 0.606, "21": 0.606, "22": 1.765, "23": 0.571}}, "geometry": {"type": "Point", "coordinates": [-122.42415936209163, 37.77647260271431]}}, {"type": "Feature", "properties": {"id": 100026, "name": "Third Ave", "highway": "residential", "score": 13.8, "incidents": 5, "near_miss_rate": 0.2, "anomaly_threshold": 0.908, "color": "#99c73a", "top_accident_type": "sideswipe", "top_accident_prob": 0.3636, "peak_hours": ["08:00\u201310:00"], "readiness": {"heightened_sensing": 0.329, "preload_actuators": 0.529, "soft_intervention": 0.729, "hard_intervention": 0.886}, "accident_probs": {"rear_end": 0.0909, "sideswipe": 0.3636, "angle": 0.1818, "head_on": 0.0909, "pedestrian": 0.0909, "fixed_object": 0.1818}, "geometry_info": {"max_speed": 35, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.3, "rain": 1.98, "fog": 2.53, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 1.895, "1": 0.6, "2": 0.571, "3": 0.558, "4": 0.615, "5": 0.686, "6": 0.667, "7": 0.6, "8": 1.756, "9": 1.946, "10": 0.686, "11": 0.686, "12": 0.667, "13": 0.667, "14": 0.667, "15": 0.632, "16": 1.8, "17": 0.571, "18": 0.585, "19": 0.632, "20": 0.649, "21": 0.649, "22": 1.895, "23": 0.615}}, "geometry": {"type": "Point", "coordinates": [-122.41938015488348, 37.774933382311914]}}, {"type": "Feature", "properties": {"id": 100039, "name": "Pine St", "highway": "secondary", "score": 12.2, "incidents": 3, "near_miss_rate": 0.3333, "anomaly_threshold": 0.919, "color": "#8dc841", "top_accident_type": "angle", "top_accident_prob": 0.3333, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.332, "preload_actuators": 0.532, "soft_intervention": 0.732, "hard_intervention": 0.888}, "accident_probs": {"rear_end": 0.1111, "sideswipe": 0.1111, "angle": 0.3333, "head_on": 0.1111, "pedestrian": 0.1111, "fixed_object": 0.2222}, "geometry_info": {"max_speed": 30, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.967}, "hour_risk": {"0": 2.222, "1": 0.714, "2": 0.69, "3": 0.678, "4": 0.727, "5": 0.784, "6": 0.769, "7": 0.714, "8": 2.105, "9": 0.755, "10": 0.784, "11": 0.784, "12": 0.769, "13": 2.308, "14": 0.769, "15": 0.741, "16": 0.714, "17": 0.69, "18": 0.702, "19": 0.741, "20": 0.755, "21": 0.755, "22": 0.741, "23": 0.727}}, "geometry": {"type": "Point", "coordinates": [-122.42257703997736, 37.76937584441375]}}, {"type": "Feature", "properties": {"id": 100020, "name": "Main St", "highway": "secondary", "score": 12.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.92, "color": "#8bc841", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.332, "preload_actuators": 0.532, "soft_intervention": 0.732, "hard_intervention": 0.888}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 25, "lanes": 1, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.42939981910092, 37.771376202970885]}}, {"type": "Feature", "properties": {"id": 100034, "name": "Oak Ave", "highway": "secondary", "score": 12.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 0.92, "color": "#8bc841", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.332, "preload_actuators": 0.532, "soft_intervention": 0.732, "hard_intervention": 0.888}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 35, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.42815876767358, 37.760426191522065]}}, {"type": "Feature", "properties": {"id": 100014, "name": "Elm St", "highway": "secondary", "score": 11.6, "incidents": 4, "near_miss_rate": 0.25, "anomaly_threshold": 0.923, "color": "#88c843", "top_accident_type": "angle", "top_accident_prob": 0.3, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.333, "preload_actuators": 0.533, "soft_intervention": 0.733, "hard_intervention": 0.888}, "accident_probs": {"rear_end": 0.1, "sideswipe": 0.2, "angle": 0.3, "head_on": 0.1, "pedestrian": 0.2, "fixed_object": 0.1}, "geometry_info": {"max_speed": 55, "lanes": 1, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.375, "rain": 2.025, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 2.045, "1": 1.957, "2": 0.625, "3": 1.837, "4": 0.667, "5": 0.732, "6": 0.714, "7": 0.652, "8": 0.638, "9": 0.698, "10": 0.732, "11": 0.732, "12": 0.714, "13": 0.714, "14": 0.714, "15": 0.682, "16": 0.652, "17": 1.875, "18": 0.638, "19": 0.682, "20": 0.698, "21": 0.698, "22": 0.682, "23": 0.667}}, "geometry": {"type": "Point", "coordinates": [-122.42689803232322, 37.77815782713549]}}, {"type": "Feature", "properties": {"id": 100017, "name": "Third Ave", "highway": "secondary", "score": 11.4, "incidents": 5, "near_miss_rate": 0.6, "anomaly_threshold": 0.924, "color": "#86c844", "top_accident_type": "sideswipe", "top_accident_prob": 0.2727, "peak_hours": ["15:00\u201317:00"], "readiness": {"heightened_sensing": 0.333, "preload_actuators": 0.533, "soft_intervention": 0.733, "hard_intervention": 0.889}, "accident_probs": {"rear_end": 0.0909, "sideswipe": 0.2727, "angle": 0.2727, "head_on": 0.0909, "pedestrian": 0.0909, "fixed_object": 0.1818}, "geometry_info": {"max_speed": 30, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.3, "rain": 1.98, "fog": 2.53, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.632, "1": 0.6, "2": 0.571, "3": 0.558, "4": 0.615, "5": 2.057, "6": 0.667, "7": 0.6, "8": 0.585, "9": 0.649, "10": 0.686, "11": 0.686, "12": 0.667, "13": 2.0, "14": 0.667, "15": 1.895, "16": 1.8, "17": 1.714, "18": 0.585, "19": 0.632, "20": 0.649, "21": 0.649, "22": 0.632, "23": 0.615}}, "geometry": {"type": "Point", "coordinates": [-122.42069384746428, 37.77431720496871]}}, {"type": "Feature", "properties": {"id": 100019, "name": "Park Blvd", "highway": "secondary", "score": 7.6, "incidents": 4, "near_miss_rate": 0.25, "anomaly_threshold": 0.949, "color": "#69c953", "top_accident_type": "rear_end", "top_accident_prob": 0.3, "peak_hours": ["17:00\u201319:00"], "readiness": {"heightened_sensing": 0.339, "preload_actuators": 0.539, "soft_intervention": 0.739, "hard_intervention": 0.892}, "accident_probs": {"rear_end": 0.3, "sideswipe": 0.2, "angle": 0.1, "head_on": 0.1, "pedestrian": 0.2, "fixed_object": 0.1}, "geometry_info": {"max_speed": 25, "lanes": 2, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.125, "rain": 2.025, "fog": 2.587, "snow": 2.9, "ice": 3.825}, "hour_risk": {"0": 0.682, "1": 0.652, "2": 0.625, "3": 0.612, "4": 0.667, "5": 0.732, "6": 0.714, "7": 0.652, "8": 0.638, "9": 0.698, "10": 0.732, "11": 0.732, "12": 0.714, "13": 0.714, "14": 2.143, "15": 0.682, "16": 0.652, "17": 1.875, "18": 1.915, "19": 0.682, "20": 0.698, "21": 0.698, "22": 0.682, "23": 2.0}}, "geometry": {"type": "Point", "coordinates": [-122.42257870596997, 37.76896992297769]}}, {"type": "Feature", "properties": {"id": 100006, "name": "Market St", "highway": "secondary", "score": 5.3, "incidents": 3, "near_miss_rate": 0.3333, "anomaly_threshold": 0.965, "color": "#57ca5c", "top_accident_type": "rear_end", "top_accident_prob": 0.3333, "peak_hours": ["13:00\u201315:00"], "readiness": {"heightened_sensing": 0.342, "preload_actuators": 0.542, "soft_intervention": 0.742, "hard_intervention": 0.895}, "accident_probs": {"rear_end": 0.3333, "sideswipe": 0.2222, "angle": 0.1111, "head_on": 0.1111, "pedestrian": 0.1111, "fixed_object": 0.1111}, "geometry_info": {"max_speed": 65, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.967}, "hour_risk": {"0": 0.741, "1": 0.714, "2": 0.69, "3": 0.678, "4": 0.727, "5": 0.784, "6": 0.769, "7": 0.714, "8": 0.702, "9": 0.755, "10": 0.784, "11": 2.353, "12": 0.769, "13": 0.769, "14": 3.846, "15": 0.741, "16": 0.714, "17": 0.69, "18": 0.702, "19": 0.741, "20": 0.755, "21": 0.755, "22": 0.741, "23": 0.727}}, "geometry": {"type": "Point", "coordinates": [-122.42535978276193, 37.78048772031242]}}, {"type": "Feature", "properties": {"id": 100018, "name": "Riverside Rd", "highway": "secondary", "score": 4.1, "incidents": 3, "near_miss_rate": 0.3333, "anomaly_threshold": 0.973, "color": "#4dca60", "top_accident_type": "pedestrian", "top_accident_prob": 0.3333, "peak_hours": ["04:00\u201306:00"], "readiness": {"heightened_sensing": 0.344, "preload_actuators": 0.544, "soft_intervention": 0.744, "hard_intervention": 0.896}, "accident_probs": {"rear_end": 0.2222, "sideswipe": 0.1111, "angle": 0.1111, "head_on": 0.1111, "pedestrian": 0.3333, "fixed_object": 0.1111}, "geometry_info": {"max_speed": 65, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.333, "rain": 1.8, "fog": 2.3, "snow": 3.383, "ice": 3.4}, "hour_risk": {"0": 0.741, "1": 0.714, "2": 0.69, "3": 0.678, "4": 0.727, "5": 2.353, "6": 0.769, "7": 0.714, "8": 0.702, "9": 0.755, "10": 0.784, "11": 0.784, "12": 2.308, "13": 0.769, "14": 0.769, "15": 0.741, "16": 0.714, "17": 2.069, "18": 0.702, "19": 0.741, "20": 0.755, "21": 0.755, "22": 0.741, "23": 0.727}}, "geometry": {"type": "Point", "coordinates": [-122.41456674927672, 37.783087479839914]}}, {"type": "Feature", "properties": {"id": 100037, "name": "Riverside Rd", "highway": "secondary", "score": 2.6, "incidents": 2, "near_miss_rate": 0.0, "anomaly_threshold": 0.983, "color": "#42cb66", "top_accident_type": "angle", "top_accident_prob": 0.25, "peak_hours": ["11:00\u201313:00"], "readiness": {"heightened_sensing": 0.346, "preload_actuators": 0.546, "soft_intervention": 0.746, "hard_intervention": 0.897}, "accident_probs": {"rear_end": 0.125, "sideswipe": 0.125, "angle": 0.25, "head_on": 0.125, "pedestrian": 0.25, "fixed_object": 0.125}, "geometry_info": {"max_speed": 55, "lanes": 1, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.25, "rain": 2.25, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.811, "1": 0.789, "2": 0.769, "3": 0.759, "4": 0.8, "5": 0.845, "6": 0.833, "7": 0.789, "8": 0.779, "9": 0.822, "10": 0.845, "11": 0.845, "12": 2.5, "13": 0.833, "14": 0.833, "15": 0.811, "16": 0.789, "17": 0.769, "18": 0.779, "19": 0.811, "20": 0.822, "21": 0.822, "22": 2.432, "23": 0.8}}, "geometry": {"type": "Point", "coordinates": [-122.41955655219994, 37.7749764662738]}}, {"type": "Feature", "properties": {"id": 100029, "name": "Oak Ave", "highway": "secondary", "score": 1.5, "incidents": 1, "near_miss_rate": 0.0, "anomaly_threshold": 0.99, "color": "#39cb6b", "top_accident_type": "pedestrian", "top_accident_prob": 0.2857, "peak_hours": ["19:00\u201321:00"], "readiness": {"heightened_sensing": 0.348, "preload_actuators": 0.548, "soft_intervention": 0.748, "hard_intervention": 0.899}, "accident_probs": {"rear_end": 0.1429, "sideswipe": 0.1429, "angle": 0.1429, "head_on": 0.1429, "pedestrian": 0.2857, "fixed_object": 0.1429}, "geometry_info": {"max_speed": 55, "lanes": 4, "oneway": true, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.0, "rain": 2.7, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.896, "1": 0.882, "2": 0.87, "3": 0.863, "4": 0.889, "5": 0.916, "6": 0.909, "7": 0.882, "8": 0.876, "9": 0.902, "10": 0.916, "11": 0.916, "12": 0.909, "13": 0.909, "14": 0.909, "15": 0.896, "16": 0.882, "17": 0.87, "18": 0.876, "19": 0.896, "20": 2.707, "21": 0.902, "22": 0.896, "23": 0.889}}, "geometry": {"type": "Point", "coordinates": [-122.41519309640123, 37.78476150992685]}}, {"type": "Feature", "properties": {"id": 100010, "name": "Central Ave", "highway": "tertiary", "score": 1.4, "incidents": 1, "near_miss_rate": 0.0, "anomaly_threshold": 0.991, "color": "#38cb6b", "top_accident_type": "head_on", "top_accident_prob": 0.2857, "peak_hours": ["20:00\u201322:00"], "readiness": {"heightened_sensing": 0.348, "preload_actuators": 0.548, "soft_intervention": 0.748, "hard_intervention": 0.899}, "accident_probs": {"rear_end": 0.1429, "sideswipe": 0.1429, "angle": 0.1429, "head_on": 0.2857, "pedestrian": 0.1429, "fixed_object": 0.1429}, "geometry_info": {"max_speed": 65, "lanes": 4, "oneway": false, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": true}, "weather_risk": {"clear": 1.5, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.896, "1": 0.882, "2": 0.87, "3": 0.863, "4": 0.889, "5": 0.916, "6": 0.909, "7": 0.882, "8": 0.876, "9": 0.902, "10": 0.916, "11": 0.916, "12": 0.909, "13": 0.909, "14": 0.909, "15": 0.896, "16": 0.882, "17": 0.87, "18": 0.876, "19": 0.896, "20": 0.902, "21": 2.707, "22": 0.896, "23": 0.889}}, "geometry": {"type": "Point", "coordinates": [-122.41229572026964, 37.770671237185624]}}, {"type": "Feature", "properties": {"id": 100030, "name": "Elm St", "highway": "secondary", "score": 1.2, "incidents": 1, "near_miss_rate": 0.0, "anomaly_threshold": 0.992, "color": "#37cb6c", "top_accident_type": "angle", "top_accident_prob": 0.2857, "peak_hours": ["11:00\u201313:00"], "readiness": {"heightened_sensing": 0.348, "preload_actuators": 0.548, "soft_intervention": 0.748, "hard_intervention": 0.899}, "accident_probs": {"rear_end": 0.1429, "sideswipe": 0.1429, "angle": 0.2857, "head_on": 0.1429, "pedestrian": 0.1429, "fixed_object": 0.1429}, "geometry_info": {"max_speed": 65, "lanes": 2, "oneway": true, "curvature_index": 0.0, "is_high_speed": true, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 4.35, "ice": 3.4}, "hour_risk": {"0": 0.896, "1": 0.882, "2": 0.87, "3": 0.863, "4": 0.889, "5": 0.916, "6": 0.909, "7": 0.882, "8": 0.876, "9": 0.902, "10": 0.916, "11": 0.916, "12": 2.727, "13": 0.909, "14": 0.909, "15": 0.896, "16": 0.882, "17": 0.87, "18": 0.876, "19": 0.896, "20": 0.902, "21": 0.902, "22": 0.896, "23": 0.889}}, "geometry": {"type": "Point", "coordinates": [-122.40909244652542, 37.78073506461129]}}, {"type": "Feature", "properties": {"id": 100016, "name": "Commerce Dr", "highway": "tertiary", "score": 0.9, "incidents": 1, "near_miss_rate": 0.0, "anomaly_threshold": 0.994, "color": "#35cb6d", "top_accident_type": "angle", "top_accident_prob": 0.2857, "peak_hours": ["09:00\u201311:00"], "readiness": {"heightened_sensing": 0.349, "preload_actuators": 0.549, "soft_intervention": 0.749, "hard_intervention": 0.899}, "accident_probs": {"rear_end": 0.1429, "sideswipe": 0.1429, "angle": 0.2857, "head_on": 0.1429, "pedestrian": 0.1429, "fixed_object": 0.1429}, "geometry_info": {"max_speed": 30, "lanes": 1, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.5, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.896, "1": 0.882, "2": 0.87, "3": 0.863, "4": 0.889, "5": 0.916, "6": 0.909, "7": 0.882, "8": 0.876, "9": 0.902, "10": 2.748, "11": 0.916, "12": 0.909, "13": 0.909, "14": 0.909, "15": 0.896, "16": 0.882, "17": 0.87, "18": 0.876, "19": 0.896, "20": 0.902, "21": 0.902, "22": 0.896, "23": 0.889}}, "geometry": {"type": "Point", "coordinates": [-122.42655650656195, 37.76977265555052]}}, {"type": "Feature", "properties": {"id": 100023, "name": "Central Ave", "highway": "residential", "score": 0.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 1.0, "color": "#2ecc71", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.35, "preload_actuators": 0.55, "soft_intervention": 0.75, "hard_intervention": 0.9}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 30, "lanes": 2, "oneway": true, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.42136846155546, 37.760609849935776]}}, {"type": "Feature", "properties": {"id": 100025, "name": "Highway 1", "highway": "residential", "score": 0.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 1.0, "color": "#2ecc71", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.35, "preload_actuators": 0.55, "soft_intervention": 0.75, "hard_intervention": 0.9}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 30, "lanes": 2, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.40302440277384, 37.77166902325401]}}, {"type": "Feature", "properties": {"id": 100027, "name": "Park Blvd", "highway": "tertiary", "score": 0.0, "incidents": 0, "near_miss_rate": 0.0, "anomaly_threshold": 1.0, "color": "#2ecc71", "top_accident_type": "rear_end", "top_accident_prob": 0.1667, "peak_hours": ["00:00\u201302:00"], "readiness": {"heightened_sensing": 0.35, "preload_actuators": 0.55, "soft_intervention": 0.75, "hard_intervention": 0.9}, "accident_probs": {"rear_end": 0.1667, "sideswipe": 0.1667, "angle": 0.1667, "head_on": 0.1667, "pedestrian": 0.1667, "fixed_object": 0.1667}, "geometry_info": {"max_speed": 30, "lanes": 1, "oneway": false, "curvature_index": 0.0, "is_high_speed": false, "is_multilane": false}, "weather_risk": {"clear": 1.0, "rain": 1.8, "fog": 2.3, "snow": 2.9, "ice": 3.4}, "hour_risk": {"0": 0.263, "1": 0.238, "2": 0.217, "3": 0.208, "4": 0.25, "5": 0.312, "6": 0.294, "7": 0.238, "8": 0.227, "9": 0.278, "10": 0.312, "11": 0.312, "12": 0.294, "13": 0.294, "14": 0.294, "15": 0.263, "16": 0.238, "17": 0.217, "18": 0.227, "19": 0.263, "20": 0.278, "21": 0.278, "22": 0.263, "23": 0.25}}, "geometry": {"type": "Point", "coordinates": [-122.42112456179537, 37.76089112978776]}}]};
+const HOUR_RISK = {"0": 0.793, "1": 0.657, "2": 0.654, "3": 0.645, "4": 0.635, "5": 0.734, "6": 0.617, "7": 0.694, "8": 0.746, "9": 0.615, "10": 0.689, "11": 0.719, "12": 0.812, "13": 0.798, "14": 0.703, "15": 0.684, "16": 0.64, "17": 0.72, "18": 0.692, "19": 0.548, "20": 0.817, "21": 0.635, "22": 0.715, "23": 0.615};
+const CENTER = [37.77449782380779, -122.42023793088818];
+
+// ── Map init ──────────────────────────────────────────────────────────────────
+const map = L.map('map', {
+  center: CENTER,
+  zoom: 14,
+  zoomControl: true,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap contributors © CARTO',
+  subdomains: 'abcd',
+  maxZoom: 19,
+}).addTo(map);
+
+// ── Plot segments ─────────────────────────────────────────────────────────────
+const markers = {};
+
+SEGMENTS.features.forEach(f => {
+  const p = f.properties;
+  const [lon, lat] = f.geometry.coordinates;
+  const radius = 8 + p.score / 12;
+
+  const circle = L.circleMarker([lat, lon], {
+    radius,
+    fillColor: p.color,
+    fillOpacity: 0.85,
+    color: p.color,
+    weight: 1.5,
+    opacity: 0.9,
+  }).addTo(map);
+
+  circle.bindTooltip(`${p.name} — ${p.score.toFixed(1)}`, {sticky: true});
+  circle.on('click', () => showRiskCard(p));
+  markers[p.id] = circle;
+});
+
+// ── Risk card ─────────────────────────────────────────────────────────────────
+function showRiskCard(p) {
+  document.getElementById('placeholder').style.display = 'none';
+  const card = document.getElementById('risk-card');
+  card.style.display = 'block';
+
+  // Score circle
+  const circle = document.getElementById('card-circle');
+  circle.textContent = p.score.toFixed(0);
+  circle.style.borderColor = p.color;
+  circle.style.color = p.color;
+
+  document.getElementById('card-name').textContent = p.name;
+  document.getElementById('card-meta').innerHTML =
+    `${p.highway} &nbsp;·&nbsp; ${p.incidents} incidents &nbsp;·&nbsp; near-miss rate ${(p.near_miss_rate * 100).toFixed(0)}%`;
+
+  // Accident type bars
+  const typeColors = {
+    rear_end: '#3498db',
+    sideswipe: '#9b59b6',
+    angle: '#e67e22',
+    head_on: '#e74c3c',
+    pedestrian: '#1abc9c',
+    fixed_object: '#95a5a6',
+  };
+
+  const probs = p.accident_probs;
+  const sorted = Object.entries(probs).sort((a, b) => b[1] - a[1]);
+  const barsEl = document.getElementById('card-type-bars');
+  barsEl.innerHTML = sorted.map(([type, prob]) => {
+    const pct = (prob * 100).toFixed(1);
+    const w = (prob * 100).toFixed(0);
+    const color = typeColors[type] || '#999';
+    const label = type.replace('_', ' ');
+    return `<div class="type-row">
+      <span class="type-label">${label}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:${color}"></div></div>
+      <span class="type-pct">${pct}%</span>
+    </div>`;
+  }).join('');
+
+  // Weather
+  const weatherEl = document.getElementById('card-weather');
+  const wIcons = {clear:'☀️', rain:'🌧️', fog:'🌫️', snow:'❄️', ice:'🧊'};
+  weatherEl.innerHTML = Object.entries(p.weather_risk).map(([w, m]) =>
+    `<div class="weather-chip">${wIcons[w] || ''} ${w} <span class="weather-mult">×${m.toFixed(2)}</span></div>`
+  ).join('');
+
+  // Readiness
+  const readEl = document.getElementById('card-readiness');
+  const rLabels = {
+    heightened_sensing: 'Sensing',
+    preload_actuators: 'Preload',
+    soft_intervention: 'Soft',
+    hard_intervention: 'Hard',
+  };
+  const rColors = {
+    heightened_sensing: '#f1c40f',
+    preload_actuators: '#e67e22',
+    soft_intervention: '#e74c3c',
+    hard_intervention: '#8e44ad',
+  };
+  readEl.innerHTML = Object.entries(p.readiness).map(([k, v]) =>
+    `<div class="readiness-item">
+      <div class="readiness-label">${rLabels[k] || k}</div>
+      <div class="readiness-value" style="color:${rColors[k] || '#fff'}">${(v * 100).toFixed(0)}%</div>
+    </div>`
+  ).join('');
+}
+
+// ── Hour risk chart ───────────────────────────────────────────────────────────
+const ctx = document.getElementById('hourChart').getContext('2d');
+new Chart(ctx, {
+  type: 'bar',
+  data: {
+    labels: Array.from({length: 24}, (_, i) => i % 6 === 0 ? `${i}h` : ''),
+    datasets: [{
+      data: Object.values(HOUR_RISK),
+      backgroundColor: Object.values(HOUR_RISK).map(v =>
+        v > 1.5 ? 'rgba(231,76,60,0.7)' : v > 1.2 ? 'rgba(230,126,34,0.7)' : 'rgba(46,204,113,0.5)'
+      ),
+      borderRadius: 2,
+      borderSkipped: false,
+    }],
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: '#1e2228' }, ticks: { color: '#6b7280', font: { size: 9 } } },
+      y: { grid: { color: '#1e2228' }, ticks: { color: '#6b7280', font: { size: 9 } }, min: 0 },
+    },
+  },
+});
+
+// ── Top segment list ──────────────────────────────────────────────────────────
+const listEl = document.getElementById('top-seg-list');
+const top5 = SEGMENTS.features.slice(0, 5);
+listEl.innerHTML = top5.map((f, i) => {
+  const p = f.properties;
+  return `<div class="seg-item" onclick='showRiskCard(${JSON.stringify(p).replace(/'/g,"&#39;")})'>
+    <div class="seg-dot" style="background:${p.color}"></div>
+    <span>${p.name}</span>
+    <span class="seg-score">${p.score.toFixed(1)}</span>
+  </div>`;
+}).join('');
+</script>
+</body>
+</html>
